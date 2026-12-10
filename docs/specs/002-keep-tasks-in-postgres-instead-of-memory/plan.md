@@ -10,6 +10,7 @@ tasks:
     covers: []
     parallel_safe: true
     depends_on: []
+    done: true
   - id: t2
     title: Add the Postgres TaskRepository, engine factory and test database fixtures
     files: [src/taskboard40_api/tasks/db.py, src/taskboard40_api/tasks/repository.py, tests/conftest.py, tests/db_proxy.py, tests/test_task_repository.py]
