@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import os
+import socket
 import threading
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
+from contextlib import contextmanager, suppress
 from datetime import date
+from typing import Any, TypeVar
 
 import structlog
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
@@ -18,6 +23,9 @@ from taskboard40_api.tasks.models import Task, TaskCreate
 logger = structlog.get_logger(__name__)
 
 _STORAGE_ERRORS = (OperationalError, InterfaceError, PoolTimeoutError)
+_DEADLINE_S = 4.0
+_PING_DEADLINE_S = 1.5
+_T = TypeVar("_T")
 
 _LOCK_SQL = text("SELECT pg_advisory_xact_lock(400402)")
 _CREATE_SQL = text(
@@ -50,6 +58,47 @@ class TaskRepository:
         self._probe_engine = probe_engine
         self._schema_ready = False
         self._schema_lock = threading.Lock()
+        self._executor = ThreadPoolExecutor(max_workers=16, thread_name_prefix="task-repo")
+        self._raw_lock = threading.Lock()
+        self._raw: set[Any] = set()
+        for eng in (engine, probe_engine):
+            event.listen(eng, "connect", self._track_connect)
+            event.listen(eng, "close", self._track_close)
+
+    def _track_connect(self, dbapi_connection: Any, _record: Any) -> None:
+        with self._raw_lock:
+            self._raw.add(dbapi_connection)
+
+    def _track_close(self, dbapi_connection: Any, _record: Any) -> None:
+        with self._raw_lock:
+            self._raw.discard(dbapi_connection)
+
+    def _abort_connections(self) -> None:
+        """Shut the sockets of all known connections so threads stuck on them fail at once."""
+        with self._raw_lock:
+            conns = list(self._raw)
+        for raw in conns:
+            # best effort: the connection may be gone already
+            with suppress(Exception):
+                fd = raw.pgconn.socket
+                with socket.socket(fileno=os.dup(fd)) as sock:
+                    sock.shutdown(socket.SHUT_RDWR)
+
+    def _run(self, operation: str, func: Callable[[], _T], timeout: float = _DEADLINE_S) -> _T:
+        """Run func in a worker thread with a client-side deadline.
+
+        A server that swallows traffic never answers, so server-side timeouts
+        do not fire. On expiry the connections are aborted, which makes the
+        stuck worker fail and the pool discard its connection.
+        """
+        future = self._executor.submit(func)
+        try:
+            return future.result(timeout=timeout)
+        except FutureTimeout:
+            future.cancel()
+            self._abort_connections()
+            logger.warning("storage_unavailable", operation=operation, error="DeadlineExceeded")
+            raise StorageUnavailable("storage unavailable") from None
 
     @contextmanager
     def _storage(self, operation: str) -> Iterator[None]:
@@ -72,7 +121,7 @@ class TaskRepository:
             if self._schema_ready:
                 return
             with self._storage("schema"):
-                self._create_schema(self._engine)
+                self._run("schema", lambda: self._create_schema(self._engine))
             self._schema_ready = True
             logger.info("schema_ready")
 
@@ -88,33 +137,48 @@ class TaskRepository:
     def add(self, data: TaskCreate) -> Task:
         self.ensure_schema()
         params = {"id": str(uuid.uuid4()), "title": data.title, "due_date": data.due_date}
-        with self._storage("add"), self._engine.begin() as conn:
-            row = conn.execute(_INSERT_SQL, params).one()
-        return _to_task(row.id, row.title, row.due_date)
+
+        def insert() -> Task:
+            with self._engine.begin() as conn:
+                row = conn.execute(_INSERT_SQL, params).one()
+            return _to_task(row.id, row.title, row.due_date)
+
+        with self._storage("add"):
+            return self._run("add", insert)
 
     def list(self) -> list[Task]:
         self.ensure_schema()
-        with self._storage("list"), self._engine.begin() as conn:
-            rows = conn.execute(_LIST_SQL).all()
-        return [_to_task(r.id, r.title, r.due_date) for r in rows]
+
+        def select() -> list[Task]:
+            with self._engine.begin() as conn:
+                rows = conn.execute(_LIST_SQL).all()
+            return [_to_task(r.id, r.title, r.due_date) for r in rows]
+
+        with self._storage("list"):
+            return self._run("list", select)
 
     def ping(self) -> bool:
         """True when the database answers SELECT 1 and the table exists."""
-        try:
+
+        def probe() -> None:
             if not self._schema_ready:
                 with self._schema_lock:
                     if not self._schema_ready:
-                        with self._storage("schema"):
-                            self._create_schema(self._probe_engine)
+                        self._create_schema(self._probe_engine)
                         self._schema_ready = True
                         logger.info("schema_ready")
-            with self._storage("ping"), self._probe_engine.connect() as conn:
+            with self._probe_engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
+
+        try:
+            with self._storage("ping"):
+                self._run("ping", probe, _PING_DEADLINE_S)
         except StorageUnavailable:
             return False
         return True
 
     def dispose(self) -> None:
+        self._executor.shutdown(wait=False, cancel_futures=True)
         self._engine.dispose()
         self._probe_engine.dispose()
 

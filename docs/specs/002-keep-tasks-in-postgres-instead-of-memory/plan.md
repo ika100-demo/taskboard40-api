@@ -20,10 +20,11 @@ tasks:
     done: true
   - id: t3
     title: Wire the repository into the app, add the 503 handler and the DB-backed readiness probe
-    files: [src/taskboard40_api/tasks/api.py, src/taskboard40_api/tasks/__init__.py, src/taskboard40_api/tasks/store.py, src/taskboard40_api/main.py, tests/test_task_store.py, docs/env-vars.md, docs/project-notes.md]
+    files: [src/taskboard40_api/tasks/api.py, src/taskboard40_api/tasks/__init__.py, src/taskboard40_api/tasks/store.py, src/taskboard40_api/tasks/repository.py, src/taskboard40_api/main.py, tests/test_task_store.py, docs/env-vars.md, docs/project-notes.md]
     covers: [AC-002.1, AC-002.2, AC-002.3, AC-002.4, AC-002.5]
     parallel_safe: true
     depends_on: [t2]
+    done: true
 ---
 
 # Plan — 002 Keep tasks in Postgres instead of memory

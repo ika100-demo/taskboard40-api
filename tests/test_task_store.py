@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from taskboard40_api.tasks import TaskCreate, TaskStore
+from taskboard40_api.tasks import TaskCreate
 
 
 def _errors(**data: Any) -> list[tuple[str, str]]:
@@ -45,15 +45,3 @@ def test_due_date_valid_none_and_past() -> None:
 def test_extra_field_ignored() -> None:
     task = TaskCreate(title="t", other="x")  # type: ignore[call-arg]
     assert not hasattr(task, "other")
-
-
-def test_store_order_and_unique_ids() -> None:
-    store = TaskStore()
-    assert store.list() == []
-    a = store.add(TaskCreate(title="a"))
-    b = store.add(TaskCreate(title="b", due_date="2027-01-15"))  # type: ignore[arg-type]
-    assert [t.title for t in store.list()] == ["a", "b"]
-    assert a.id != b.id
-    assert b.due_date == date(2027, 1, 15)
-    store.list().clear()
-    assert len(store.list()) == 2
