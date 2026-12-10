@@ -9,10 +9,20 @@ import pytest
 
 
 @pytest.mark.smoke
+@pytest.mark.writes
 def test_smoke_list_tasks_is_json_array(smoke_base_url: str) -> None:  # AC-001.3
+    # A shared instance may hold other tasks, so no empty-list assertion: the
+    # list is a JSON array of task objects that contains a task created here.
+    title = f"smoke-{uuid.uuid4()}"
+    created = httpx.post(smoke_base_url + "/tasks", json={"title": title}, timeout=10)
+    assert created.status_code == 201
     r = httpx.get(smoke_base_url + "/tasks", timeout=10)
     assert r.status_code == 200
-    assert isinstance(r.json(), list)
+    listed = r.json()
+    assert isinstance(listed, list)
+    for item in listed:
+        assert {"id", "title", "due_date"} <= set(item)
+    assert [t for t in listed if t["title"] == title] == [created.json()]
 
 
 @pytest.mark.smoke
