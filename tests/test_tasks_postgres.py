@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -111,6 +112,25 @@ def test_post_during_outage_is_503_and_stores_nothing(
         assert [t["title"] for t in listed.json()] == ["before"]
 
 
+def test_post_to_a_hanging_database_is_503_within_5s(
+    db_proxy: DbProxy, monkeypatch: pytest.MonkeyPatch
+):  # AC-002.3
+    monkeypatch.setenv("DATABASE_URL", db_proxy.url)
+    with TestClient(app) as c:
+        assert c.post("/tasks", json={"title": "before"}).status_code == 201
+        db_proxy.hang()
+        start = time.monotonic()
+        r = c.post("/tasks", json={"title": "during-hang"})
+        elapsed = time.monotonic() - start
+        assert r.status_code == 503
+        assert r.json() == STORAGE_DOWN
+        assert elapsed < 5
+        db_proxy.restore()
+        listed = c.get("/tasks")
+        assert listed.status_code == 200
+        assert [t["title"] for t in listed.json()] == ["before"]
+
+
 def test_post_to_a_service_started_without_database_is_503(
     unreachable_database_url: str, monkeypatch: pytest.MonkeyPatch
 ):  # AC-002.3
@@ -136,6 +156,21 @@ def test_get_during_outage_is_503(db_proxy: DbProxy, monkeypatch: pytest.MonkeyP
         assert elapsed < 5
 
 
+def test_get_to_a_hanging_database_is_503_within_5s(
+    db_proxy: DbProxy, monkeypatch: pytest.MonkeyPatch
+):  # AC-002.4
+    monkeypatch.setenv("DATABASE_URL", db_proxy.url)
+    with TestClient(app) as c:
+        assert c.post("/tasks", json={"title": "before"}).status_code == 201
+        db_proxy.hang()
+        start = time.monotonic()
+        r = c.get("/tasks")
+        elapsed = time.monotonic() - start
+        assert r.status_code == 503
+        assert r.json() == STORAGE_DOWN
+        assert elapsed < 5
+
+
 def test_get_to_a_service_started_without_database_is_503(
     unreachable_database_url: str, monkeypatch: pytest.MonkeyPatch
 ):  # AC-002.4
@@ -149,8 +184,10 @@ def test_get_to_a_service_started_without_database_is_503(
 
 
 def test_started_during_outage_recovers_without_restart(
-    db_proxy: DbProxy, monkeypatch: pytest.MonkeyPatch
+    db_proxy: DbProxy, postgres_url: str, monkeypatch: pytest.MonkeyPatch
 ):  # AC-002.5
+    with psycopg.connect(postgres_url, autocommit=True, connect_timeout=10) as conn:
+        conn.execute("DROP TABLE IF EXISTS tasks")  # the service must create it after recovery
     monkeypatch.setenv("DATABASE_URL", db_proxy.url)
     db_proxy.cut()
     with TestClient(app) as c:

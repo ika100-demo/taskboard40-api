@@ -8,9 +8,11 @@ import threading
 from urllib.parse import urlsplit, urlunsplit
 
 
-def _pipe(src: socket.socket, dst: socket.socket) -> None:
+def _pipe(src: socket.socket, dst: socket.socket, proxy: DbProxy) -> None:
     try:
         while data := src.recv(65536):
+            if proxy.hanging:
+                continue  # swallow: the peer waits for an answer that never comes
             dst.sendall(data)
     except OSError:
         pass
@@ -30,6 +32,7 @@ class DbProxy:
         self._target = (parts.hostname or "127.0.0.1", parts.port or 5432)
         self._parts = parts
         self._cut = False
+        self.hanging = False
         self._lock = threading.Lock()
         self._conns: list[socket.socket] = []
         self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -59,6 +62,9 @@ class DbProxy:
                 if self._cut:
                     client.close()
                     continue
+                if self.hanging:
+                    self._conns.append(client)  # accepted, never answered
+                    continue
             try:
                 upstream = socket.create_connection(self._target, timeout=5)
             except OSError:
@@ -67,8 +73,8 @@ class DbProxy:
             upstream.settimeout(None)
             with self._lock:
                 self._conns.extend([client, upstream])
-            threading.Thread(target=_pipe, args=(client, upstream), daemon=True).start()
-            threading.Thread(target=_pipe, args=(upstream, client), daemon=True).start()
+            threading.Thread(target=_pipe, args=(client, upstream, self), daemon=True).start()
+            threading.Thread(target=_pipe, args=(upstream, client, self), daemon=True).start()
 
     def cut(self) -> None:
         """Close open connections; close new ones at once until `restore()`."""
@@ -81,10 +87,19 @@ class DbProxy:
             with contextlib.suppress(OSError):
                 s.close()
 
+    def hang(self) -> None:
+        """Keep connections open but never answer (new ones are accepted and ignored)."""
+        with self._lock:
+            self.hanging = True
+
     def restore(self) -> None:
-        """Accept connections again."""
+        """Accept connections again; connections held by `hang()` are closed."""
+        was_hanging = self.hanging
+        if was_hanging:
+            self.cut()
         with self._lock:
             self._cut = False
+            self.hanging = False
 
     def close(self) -> None:
         """Stop the proxy."""
