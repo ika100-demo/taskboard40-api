@@ -96,11 +96,3 @@ def test_invalid_due_date_rejected(due):  # AC-001.6
         assert r.status_code == 422
         assert "due_date" in _loc_last(r)
         assert c.get("/tasks").json() == []
-
-
-def test_tasks_are_gone_after_restart():  # AC-001.7
-    with fresh_client() as c:
-        assert c.post("/tasks", json={"title": "Temp"}).status_code == 201
-        assert len(c.get("/tasks").json()) == 1
-    with fresh_client() as c:
-        assert c.get("/tasks").json() == []

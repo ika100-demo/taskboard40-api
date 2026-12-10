@@ -9,6 +9,13 @@ Configuration is read exclusively from environment variables. Defaults below are
 | `PORT` | `8080` | HTTP port the service listens on. |
 | `LOG_LEVEL` | `INFO` | Logging level. One of `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
 
+## Database
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | _(required)_ | Postgres connection URL; set by `uses: postgres`. Accepted schemes: `postgres://`, `postgresql://`, `postgresql+psycopg://`. The service refuses to start without it. Never logged. |
+| `TEST_DATABASE_URL` | _(unset)_ | Tests only: Postgres URL the tests use instead of starting a container. |
+
 ## Observability
 
 | Variable | Default | Description |

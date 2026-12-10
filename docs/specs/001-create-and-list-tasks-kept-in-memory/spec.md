@@ -26,7 +26,7 @@ As an API client, I want to list all recorded tasks, so that I can see what is t
 - **AC-001.4** Given tasks "A", "B" and "C" were created in this order, when a client sends `GET /tasks`, then the response is 200 with a JSON array of exactly those three tasks in creation order, each with the same `id`, `title` and `due_date` that its create response returned. (smoke)
 - **AC-001.5** Given a running service, when a client sends `POST /tasks` with the `title` missing, not a string, empty, only whitespace, or longer than 200 characters, then the response is 422 naming the `title` field, and a following `GET /tasks` does not contain a new task.
 - **AC-001.6** Given a running service, when a client sends `POST /tasks` with a `due_date` that is not a calendar date in the form `YYYY-MM-DD` (such as "15.01.2027" or "2027-02-30"), then the response is 422 naming the `due_date` field, and no task is created.
-- **AC-001.7** Given tasks were created, when the service restarts, then `GET /tasks` returns `[]`, because tasks are kept in memory only.
+- ~~**AC-001.7**~~ superseded by AC-002.1 on 2026-12-10: Given tasks were created, when the service restarts, then `GET /tasks` returns `[]`, because tasks are kept in memory only.
 
 ## Non-goals
 
@@ -66,3 +66,4 @@ As an API client, I want to list all recorded tasks, so that I can see what is t
 - 2026-12-10 approved
 - 2026-12-10 building
 - 2026-12-10 done
+- 2026-12-10 AC-001.7 superseded by AC-002.1
