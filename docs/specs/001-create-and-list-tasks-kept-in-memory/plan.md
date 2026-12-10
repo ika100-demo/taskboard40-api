@@ -17,6 +17,7 @@ tasks:
     covers: [AC-001.1, AC-001.2, AC-001.3, AC-001.4, AC-001.5, AC-001.6, AC-001.7]
     parallel_safe: false
     depends_on: [t1]
+    done: true
 human_steps:
   - In ika100-demo/taskboard40-gitops, confirm the taskboard40-api entry in system.yaml runs exactly one replica with no autoscaler while tasks are kept in memory (spec 001 note; each replica would hold its own tasks).
 ---
