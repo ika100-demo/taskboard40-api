@@ -1,7 +1,7 @@
 ---
 spec_id: 001-create-and-list-tasks-kept-in-memory
 title: Create and list tasks kept in memory
-status: draft
+status: approved
 priority: P1
 shape: service-python
 ---
@@ -63,3 +63,4 @@ As an API client, I want to list all recorded tasks, so that I can see what is t
 - 2026-12-10 created
 - 2026-12-10 priority P1 proposed: P1: normal bug or feature
 - 2026-12-10 amended: open question on authentication answered (no authentication in this spec), access control added to Non-goals
+- 2026-12-10 approved
