@@ -10,6 +10,7 @@ tasks:
     covers: [AC-001.1, AC-001.2, AC-001.4, AC-001.5, AC-001.6]
     parallel_safe: true
     depends_on: []
+    done: true
   - id: t2
     title: Expose POST/GET /tasks and create the store in the app lifespan
     files: [src/taskboard40_api/tasks/api.py, src/taskboard40_api/tasks/__init__.py, src/taskboard40_api/main.py, tests/conftest.py, tests/test_smoke_tasks_read.py]
